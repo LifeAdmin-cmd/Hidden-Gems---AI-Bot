@@ -16,14 +16,43 @@ EPSILON = 0.1
 
 def load_q_table():
     if os.path.exists(Q_TABLE_FILE):
-        with open(Q_TABLE_FILE, "r") as f:
-            return json.load(f)
+        try:
+            with open(Q_TABLE_FILE, "r") as f:
+                return json.load(f)
+        except json.JSONDecodeError:
+            # If the file is corrupted, log the error and start fresh
+            logging.error("q_table.json is corrupted, starting with a new table.")
+            return {}
     return {}  # { "state_str": {"N": 0, "S": 0, ...} }
 
 
 def save_q_table(q_table):
-    with open(Q_TABLE_FILE, "w") as f:
-        json.dump(q_table, f)
+    """
+    Atomically saves the Q-table to prevent corruption from
+    interrupted writes.
+    """
+    # Define a temporary file name
+    tmp_file = f"{Q_TABLE_FILE}.tmp"
+
+    try:
+        # 1. Write the new data to the temporary file
+        with open(tmp_file, "w") as f:
+            json.dump(q_table, f)
+
+        # 2. If writing succeeds, replace the real file with the temp file.
+        #    This 'replace' operation is atomic (it either works or it doesn't).
+        os.replace(tmp_file, Q_TABLE_FILE)
+
+    except Exception as e:
+        # Log any errors that happen during saving
+        logging.error(f"Error saving Q-table: {e}")
+    finally:
+        # 3. Just in case, delete the temp file if it still exists
+        if os.path.exists(tmp_file):
+            try:
+                os.remove(tmp_file)
+            except Exception as e:
+                logging.error(f"Error cleaning up temp Q-table file: {e}")
 
 
 def get_relative_gem_direction(bot_pos, visible_gems):
